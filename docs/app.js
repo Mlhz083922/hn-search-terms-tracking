@@ -260,7 +260,7 @@ async function api(path, options = {}) {
   return fetchStateWithProgress();
 }
 
-const STATE_KEY = "hnStateCache-19fc67537c6b";
+const STATE_KEY = "hnStateCache-c8beae341d15";
 
 function openStateDb() {
   return new Promise((resolve, reject) => {
@@ -1040,8 +1040,8 @@ function viewUpdate() {
         <div class="panel-body">
           <div class="auto-match-box">
             <div class="hstack">
-              <button class="btn primary" data-action="xiyou-auto-match" data-week="${d.weekId}"><i data-lucide="zap"></i>一键自动匹配搜索量</button>
-              <span class="kbd-hint">网站直接调用西柚洞察 MCP，自动跳过已有搜索量的词</span>
+              <button class="btn primary" data-action="xiyou-auto-match" data-week="${d.weekId}" data-draft="${d.id}"><i data-lucide="zap"></i>一键自动匹配搜索量</button>
+              <span class="kbd-hint">仅匹配当前草稿中已收录且词库已有的词，新增词在提交后再匹配</span>
             </div>
             <div id="xiyou-auto-status"></div>
           </div>
@@ -1105,6 +1105,7 @@ function viewXiyou() {
           <div class="auto-match-box">
             <div class="hstack">
               <button class="btn primary" data-action="xiyou-auto-match" data-week="${wid}"><i data-lucide="zap"></i>一键自动匹配搜索量</button>
+              ${noVolume ? `<button class="btn" data-action="xiyou-retry-no-volume" data-week="${wid}"><i data-lucide="refresh-cw"></i>重试无搜索量</button>` : ""}
               <span class="kbd-hint">自动查询所有尚未响应的上榜词；西柚已确认无数据的词不会重复消耗积分</span>
             </div>
             <div id="xiyou-auto-status"></div>
@@ -1147,6 +1148,7 @@ function bindViewEvents(root) {
       const action = el.dataset.action;
       const id = el.dataset.id;
       const week = el.dataset.week;
+      const draftId = el.dataset.draft;
       const tab = el.dataset.tab;
       const term = el.dataset.term;
       const status = el.dataset.status;
@@ -1177,7 +1179,8 @@ function bindViewEvents(root) {
       else if (action === "discard-draft") discardDraft();
       else if (action === "commit-draft") commitDraft();
       else if (action === "xiyou-export") xiyouExport(week);
-      else if (action === "xiyou-auto-match") xiyouAutoMatch(week);
+      else if (action === "xiyou-auto-match") xiyouAutoMatch(week, draftId);
+      else if (action === "xiyou-retry-no-volume") xiyouAutoMatch(week, "", true);
       else if (action === "xiyou-pending") xiyouPendingToggle(week);
       else if (action === "manual-volume-pick") $("#manual-volume-file")?.click();
       else if (action === "manual-volume-import") manualVolumeImport(week);
@@ -1401,10 +1404,74 @@ function bindViewEvents(root) {
 }
 
 let pendingFile = null;
+let pendingPeriodPromise = null;
+
+function periodDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return "";
+  const date = new Date(`${value}T00:00:00Z`);
+  if (
+    Number.isNaN(date.getTime())
+    || date.getUTCFullYear() !== Number(match[1])
+    || date.getUTCMonth() + 1 !== Number(match[2])
+    || date.getUTCDate() !== Number(match[3])
+  ) {
+    return "";
+  }
+  return value;
+}
+
+function periodFromFilename(fileName) {
+  const dates = [];
+  for (const match of String(fileName || "").matchAll(/(20\d{2})[-_.\/](\d{1,2})[-_.\/](\d{1,2})/g)) {
+    const date = periodDate(`${match[1]}-${String(match[2]).padStart(2, "0")}-${String(match[3]).padStart(2, "0")}`);
+    if (date && !dates.includes(date)) dates.push(date);
+  }
+  if (!dates.length) return null;
+  if (dates.length > 1 && dates[0] <= dates[1]) {
+    return { weekStart: dates[0], weekEnd: dates[1], source: "filename" };
+  }
+  const weekEnd = dates.at(-1);
+  return { weekStart: addDays(weekEnd, -6), weekEnd, source: "filename" };
+}
+
+function applyDetectedPeriod(period) {
+  const start = $("#week-start");
+  const end = $("#week-end");
+  const name = $("#file-name");
+  if (!period || !start || !end) return false;
+  start.value = period.weekStart;
+  end.value = period.weekEnd;
+  if (name) {
+    const base = `已选择：${pendingFile.name}（${(pendingFile.size / 1024).toFixed(0)} KB）`;
+    name.textContent = `${base} · 周期 ${period.weekStart} 至 ${period.weekEnd}`;
+  }
+  return true;
+}
+
+async function detectPeriodForFile(file) {
+  const fromName = periodFromFilename(file.name);
+  if (fromName) return fromName;
+  const name = $("#file-name");
+  if (name) name.textContent = `已选择：${file.name}（${(file.size / 1024).toFixed(0)} KB） · 正在识别文件周期...`;
+  try {
+    return await uploadFile("/api/import/aba/period", file);
+  } catch {
+    return null;
+  }
+}
+
 function handleFile(file) {
   pendingFile = file;
   const el = $("#file-name");
   if (el) el.textContent = `已选择：${file.name}（${(file.size / 1024).toFixed(0)} KB）`;
+  const selected = file;
+  pendingPeriodPromise = detectPeriodForFile(file)
+    .then((period) => {
+      if (pendingFile !== selected) return null;
+      if (period) applyDetectedPeriod(period);
+      return period;
+    });
 }
 
 let manualVolumeFile = null;
@@ -1419,6 +1486,7 @@ async function parseFile() {
     toast("请先选择周度搜索词文件", "error");
     return;
   }
+  if (pendingPeriodPromise) await pendingPeriodPromise;
   const start = $("#week-start").value;
   const end = $("#week-end").value;
   if (!start || !end) {
@@ -1777,7 +1845,7 @@ async function manualVolumeImport(week) {
   }
 }
 
-async function xiyouAutoMatch(week) {
+async function xiyouAutoMatch(week, draftId = "", retryNoVolume = false) {
   const weekId = week || $("#xiyou-week")?.value || state.xiyouWeekId || state.weekId;
   const getButton = () => document.querySelector('[data-action="xiyou-auto-match"]');
   const getStatusBox = () => document.querySelector("#xiyou-auto-status");
@@ -1802,7 +1870,7 @@ async function xiyouAutoMatch(week) {
   try {
     job = await api("/api/xiyou/auto-match", {
       method: "POST",
-      body: JSON.stringify({ weekId }),
+      body: JSON.stringify({ weekId, draftId, retryNoVolume }),
     });
   } catch (err) {
     box.innerHTML = `<div class="chip red"><b>启动失败</b> ${esc(err.message)}</div>`;
@@ -1831,19 +1899,24 @@ async function xiyouAutoMatch(week) {
       render();
       box = getStatusBox();
       if (!box) return;
+      const noCurrentPeriod = cur.periodMismatchCount > 0 && !cur.matched;
       box.innerHTML = `
         <div class="chip-row" style="margin-top:6px">
-          <span class="chip ${cur.stopped === "credits" ? "amber" : "green"}"><b>${cur.stopped === "credits" ? "已暂停" : "匹配完成"}</b></span>
+          <span class="chip ${cur.stopped === "credits" || noCurrentPeriod ? "amber" : "green"}"><b>${cur.stopped === "credits" ? "已暂停" : noCurrentPeriod ? "周期未更新" : "匹配完成"}</b></span>
           <span class="chip green"><b>${fmt(cur.matched)}</b> 已获取搜索量</span>
           ${cur.noVolumeCount ? `<span class="chip"><b>${fmt(cur.noVolumeCount)}</b> 西柚无搜索量</span>` : ""}
+          ${cur.periodMismatchCount ? `<span class="chip amber"><b>${fmt(cur.periodMismatchCount)}</b> 西柚周期不一致未写入</span>` : ""}
           ${cur.stopped === "credits" ? '<span class="chip red">西柚积分不足</span>' : ""}
           <span class="chip"><b>${fmt(cur.costCredits)}</b> 积分</span>
         </div>
+        ${cur.periodMismatchCount ? `<div class="kbd-hint">西柚返回的报告周期与所选周期不一致，数据未计入当前周。${cur.periodMismatch?.[0] ? `例如：${esc(cur.periodMismatch[0].searchTerm)} 实际返回 ${esc(cur.periodMismatch[0].reportedWeekId)}。` : ""}</div>` : ""}
         ${cur.noVolume?.length ? `<div class="kbd-hint">西柚已返回记录但无搜索量：${esc(cur.noVolume.slice(0, 10).join("、"))}${cur.noVolumeCount > 10 ? " 等" : ""}</div>` : ""}
         ${cur.notFound.length ? `<div class="kbd-hint">词库未命中：${esc(cur.notFound.slice(0, 10).join("、"))}${cur.notFound.length > 10 ? " 等" : ""}</div>` : ""}`;
       toast(
         cur.stopped === "credits"
           ? `自动匹配暂停：积分不足，已匹配 ${cur.matched} 词`
+          : cur.periodMismatchCount && !cur.matched
+            ? `西柚尚未更新所选周期，${cur.periodMismatchCount} 个结果未写入`
           : `自动匹配完成：${cur.matched} 词有搜索量，${cur.noVolumeCount || 0} 词西柚无数据`,
         "success"
       );

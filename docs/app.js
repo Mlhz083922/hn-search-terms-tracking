@@ -260,7 +260,7 @@ async function api(path, options = {}) {
   return fetchStateWithProgress();
 }
 
-const STATE_KEY = "hnStateCache-5abbb7b7dfd6";
+const STATE_KEY = "hnStateCache-ee2d89d3cfef";
 
 function openStateDb() {
   return new Promise((resolve, reject) => {

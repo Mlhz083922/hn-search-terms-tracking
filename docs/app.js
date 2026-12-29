@@ -1608,11 +1608,25 @@ function setTeamProgress(pct, message) {
 async function pollTeamJob(jobId) {
   const box = ensureTeamProgress();
   box.hidden = false;
+  let missingPolls = 0;
   for (;;) {
     const job = await api("/api/team-link/status");
-    if (!job || job.id !== jobId) {
+    if (!job) {
+      missingPolls++;
+      if (missingPolls >= 3) {
+        throw new Error("更新任务已中断，请刷新页面后重新点击更新");
+      }
       await new Promise((r) => setTimeout(r, 1000));
       continue;
+    }
+    missingPolls = 0;
+    if (job.id !== jobId) {
+      if (!job.done) {
+        throw new Error("当前任务已被新的更新任务替代，请稍后刷新页面查看结果");
+      }
+      setTeamProgress(100, job.message || job.stage || "更新完成");
+      if (!job.ok) throw new Error(job.error || "更新失败");
+      return job;
     }
     setTeamProgress(job.progress || 0, job.message || job.stage || "更新中...");
     if (job.done) {

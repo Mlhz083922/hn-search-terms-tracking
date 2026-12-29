@@ -40,13 +40,25 @@ function prevWeekId(wid) {
   return idx > 0 ? ids[idx - 1] : null;
 }
 
+function weekEndDate(wid) {
+  const endDate = state.db.weeks[wid]?.endDate;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(endDate || "")) return endDate;
+  return /^\d{4}-\d{2}-\d{2}$/.test(wid || "") ? addDays(wid, 6) : "";
+}
+
+function weekYear(wid) {
+  return weekEndDate(wid).slice(0, 4) || String(wid || "").slice(0, 4);
+}
+
 function weekLabel(wid) {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(weekEndDate(wid));
+  if (match) return `${Number(match[1])}.${Number(match[2])}周`;
   return state.db.weeks[wid]?.label || wid;
 }
 
 function weekOptionLabel(wid) {
   if (!wid) return "";
-  return `${wid.slice(0, 4)}年 · ${weekLabel(wid)}`;
+  return `${weekYear(wid)}年 · ${weekLabel(wid)}`;
 }
 
 function focusBrandSet() {
@@ -260,7 +272,7 @@ async function api(path, options = {}) {
   return fetchStateWithProgress();
 }
 
-const STATE_KEY = "hnStateCache-43a1a4e8da7e";
+const STATE_KEY = "hnStateCache-d271fcbde191";
 
 function openStateDb() {
   return new Promise((resolve, reject) => {
@@ -415,21 +427,21 @@ function render() {
     activeEl && activeEl.id && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")
       ? { id: activeEl.id, start: activeEl.selectionStart, end: activeEl.selectionEnd }
       : null;
-  const years = [...new Set(weekIds().map((wid) => wid.slice(0, 4)))].sort();
+  const years = [...new Set(weekIds().map(weekYear))].sort();
   const yearSel = $("#year-select");
   if (yearSel) {
     yearSel.innerHTML = years.map((y) => `<option value="${y}">${y}年</option>`).join("");
     if (!state.year || !years.includes(state.year)) state.year = years.at(-1);
     yearSel.value = state.year;
   }
-  const yearWeeks = weekIds().filter((wid) => !state.year || wid.startsWith(state.year));
+  const yearWeeks = weekIds().filter((wid) => !state.year || weekYear(wid) === state.year);
   if (!state.weekId || !yearWeeks.includes(state.weekId)) state.weekId = yearWeeks.at(-1);
   const select = $("#week-select");
   select.innerHTML = yearWeeks
     .map((wid) => {
       const w = state.db.weeks[wid];
       const vol = w.volumeSource ? " · 有搜索量" : "";
-      return `<option value="${wid}" ${wid === state.weekId ? "selected" : ""}>${esc(w.label)}${vol}</option>`;
+      return `<option value="${wid}" ${wid === state.weekId ? "selected" : ""}>${esc(weekLabel(wid))}${vol}</option>`;
     })
     .join("");
   document.querySelectorAll(".tab").forEach((t) => {
@@ -653,7 +665,7 @@ function volumeTrendSvg(volSums) {
   const xAt = (i) => padL + slot * (i + 0.5);
   const yAt = (value) => h - padB - (value / max) * (h - padT - padB);
   const dateLabel = (wid) => {
-    const [year, month, day] = wid.split("-").map(Number);
+    const [year, month, day] = weekEndDate(wid).split("-").map(Number);
     return `${year}/${month}/${day}`;
   };
   const grid = [0, 0.5, 1]
@@ -688,7 +700,7 @@ function volumeTrendSvg(volSums) {
     <svg class="svg-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="周度搜索量合计">
       ${grid}<line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#d9dde3" stroke-width="1"></line>
       ${bars}${xLabels}
-      <text x="${padL}" y="16" font-size="9" fill="#8a929c">周期起始日期</text>
+      <text x="${padL}" y="16" font-size="9" fill="#8a929c">周期结束日期</text>
     </svg>
   </div>
   <div class="volume-chart-readout" id="volume-chart-readout">
@@ -1357,7 +1369,7 @@ function bindViewEvents(root) {
   if (yearSel) {
     yearSel.onchange = () => {
       state.year = yearSel.value;
-      const wids = weekIds().filter((w) => w.startsWith(state.year));
+      const wids = weekIds().filter((w) => weekYear(w) === state.year);
       state.weekId = wids.at(-1);
       state.moverBaseWeek = null;
       state.moverCurWeek = null;
@@ -2146,7 +2158,7 @@ function openKeywordModal(kid) {
 function trendChartsHtml(kid) {
   const ids = weekIds();
   const YEAR_PALETTE = ["#ff9900", "#177e89", "#7c3aed", "#64748b"];
-  const dataYears = [...new Set(ids.map((w) => w.slice(0, 4)))].map(Number).sort((a, b) => b - a);
+  const dataYears = [...new Set(ids.map(weekYear))].map(Number).sort((a, b) => b - a);
   const latestYear = String(dataYears[0] || "");
   const YEAR_STYLE = Object.fromEntries(
     dataYears.map((y, i) => [
@@ -2176,7 +2188,7 @@ function trendChartsHtml(kid) {
       .map((w) => ({
         w,
         v: kind === "rank" ? rankOf(kid, w) : volOf(kid, w),
-        weekIdx: weekOfYear(w),
+        weekIdx: weekOfYear(weekEndDate(w)),
       }))
       .filter((p) => p.v != null);
     if (pts.length < 2) {
@@ -2207,7 +2219,7 @@ function trendChartsHtml(kid) {
         : padT + (1 - (v - min) / span) * (H - padT - padB);
     const byYear = {};
     for (const p of pts) {
-      const yr = p.w.slice(0, 4);
+      const yr = weekYear(p.w);
       (byYear[yr] ||= []).push(p);
     }
     const years = Object.keys(byYear).sort();
@@ -2267,7 +2279,7 @@ function trendChartsHtml(kid) {
           <text x="${padL - 8}" y="${(yPos + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#7c8591">${label}</text>`;
       })
       .join("");
-    const weekIdxs = pts.map((p) => weekOfYear(p.w));
+    const weekIdxs = pts.map((p) => weekOfYear(weekEndDate(p.w)));
     const minWeek = Math.min(...weekIdxs);
     const maxWeek = Math.max(...weekIdxs);
     const refYear = Math.min(...years.map(Number));
@@ -2285,7 +2297,7 @@ function trendChartsHtml(kid) {
         const v = kind === "rank" ? Math.log10(p.v) : p.v;
         const tip = kind === "rank" ? `ABA 排名 #${fmt(p.v)}` : `搜索量 ${fmt(p.v)}`;
         return `<circle class="chart-point" data-wid="${p.w}" cx="${x(p.weekIdx).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.2"
-          fill="#fff" stroke="${yearColor(p.w.slice(0, 4))}" stroke-width="1.8">
+          fill="#fff" stroke="${yearColor(weekYear(p.w))}" stroke-width="1.8">
           <title>${esc(weekLabel(p.w))}：${tip}</title>
         </circle>`;
       })
@@ -2437,7 +2449,7 @@ function exportKeywordsCsv() {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `hn-search-terms-${wid}.csv`;
+  link.download = `hn-search-terms-${weekEndDate(wid) || wid}.csv`;
   link.style.display = "none";
   document.body.appendChild(link);
   link.click();

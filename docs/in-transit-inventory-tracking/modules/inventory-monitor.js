@@ -14,6 +14,7 @@
   const dataCache = new Map();
   const SNAPSHOT_MODE = window.__INVENTORY_SNAPSHOT_MODE__ === true;
   const INVENTORY_TEAM_LINK = "https://Mlhz083922.github.io/hn-search-terms-tracking/in-transit-inventory-tracking/";
+  let snapshotDetailsPromise = null;
   const FBA_LEAD_STORAGE = "wb.inventoryFbaLeadRules";
   const FBA_LEAD_RULE_VERSION = 2;
   const FBA_LEAD_RULE_FALLBACK_DAYS = 35;
@@ -34,6 +35,29 @@
     FBA_LEAD_RULE_ROWS.map((row) => [[row.site, row.mode].join("|"), row.days]),
   );
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function loadSnapshotDetails() {
+    if (!snapshotDetailsPromise) {
+      snapshotDetailsPromise = (async () => {
+        const url = new URL("snapshot-details.json.gz", location.href);
+        if (window.__INVENTORY_SNAPSHOT_VERSION__) {
+          url.searchParams.set("v", window.__INVENTORY_SNAPSHOT_VERSION__);
+        }
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("团队库存明细读取失败");
+        const buffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const stream = bytes[0] === 0x1f && bytes[1] === 0x8b
+          ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
+          : new Blob([bytes]).stream();
+        return JSON.parse(await new Response(stream).text());
+      })().catch((error) => {
+        snapshotDetailsPromise = null;
+        throw error;
+      });
+    }
+    return snapshotDetailsPromise;
+  }
 
   function normalizeFbaLeadSite(value) {
     const site = text(value).toUpperCase();
@@ -1173,6 +1197,27 @@
         + summary.fbaInWarehouse + summary.fbaInTransit;
       summary.batchCount = (data.purchaseInTransit || []).filter((row) => models.has([text(row.site) || "待确认", text(row.spu)].join("|").toLowerCase()) && row.recordState !== "completed" && num(row.inTransitQty) > 0).length
         + shipmentModels.size;
+      return summary;
+    }
+    if (SNAPSHOT_MODE && scope === "model") {
+      const summary = rows.reduce((acc, row) => {
+        acc.domesticInWarehouse += num(row.domesticInWarehouse);
+        acc.domesticInTransit += num(row.domesticInTransit);
+        acc.fbaInWarehouse += num(row.fbaInWarehouse);
+        acc.fbaInTransit += num(row.fbaInTransit);
+        acc.purchaseInTransit += num(row.purchaseInTransit);
+        acc.batchCount += num(row.purchaseBatches) + num(row.fbaShipmentCount);
+        return acc;
+      }, {
+        domesticInWarehouse: 0,
+        domesticInTransit: 0,
+        fbaInWarehouse: 0,
+        fbaInTransit: 0,
+        purchaseInTransit: 0,
+        batchCount: 0,
+      });
+      summary.totalStock = summary.domesticInWarehouse + summary.domesticInTransit
+        + summary.fbaInWarehouse + summary.fbaInTransit;
       return summary;
     }
     const summary = rows.reduce((acc, row) => {
@@ -2505,6 +2550,11 @@
 
     buildRows(data) {
       if (!data) return [];
+      if (SNAPSHOT_MODE && data.precomputedRows) {
+        return Array.isArray(data.precomputedRows[this._scope])
+          ? data.precomputedRows[this._scope]
+          : [];
+      }
       return this._scope === "model"
         ? buildModelRows(data)
         : this._scope === "color"
@@ -2612,9 +2662,29 @@
         });
       });
       tableRoot.querySelectorAll(".inventory-detail").forEach((button) => {
-        button.addEventListener("click", () => {
+        button.addEventListener("click", async () => {
           const row = this.tableRows[Number(button.dataset.index)];
           const snapshot = this.snapshots.find((item) => item.date === row?.snapshotDate) || this.snapshots[0];
+          if (SNAPSHOT_MODE && snapshot && row) {
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = "加载中…";
+            try {
+              const details = await loadSnapshotDetails();
+              row.purchaseRows = details.purchaseRowsByModelKey?.[row.key] || [];
+              snapshot.data = {
+                ...snapshot.data,
+                fbaShipments: details.fbaShipments || [],
+              };
+            } catch (error) {
+              button.textContent = label;
+              button.disabled = false;
+              W.toast(error.message || "团队库存明细读取失败", "error");
+              return;
+            }
+            button.textContent = label;
+            button.disabled = false;
+          }
           openDetail(root, row, this._scope, snapshot ? snapshot.data : this.data, this);
         });
       });

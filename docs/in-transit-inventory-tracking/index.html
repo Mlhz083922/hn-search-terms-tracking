@@ -12,7 +12,8 @@
     <style>
       .side-nav > .nav-item,
       .side-nav > .nav-group:not([data-group="inventory"]),
-      .side-nav > .nav-group-items:not([data-group-items="inventory"]) {
+      .side-nav > .nav-group-items:not([data-group-items="inventory"]),
+      .side-nav > .nav-group-items[data-group-items="inventory"] .nav-item {
         display: none !important;
       }
       .side-nav > .nav-group[data-group="inventory"] {
@@ -20,6 +21,9 @@
       }
       .side-nav > .nav-group-items[data-group-items="inventory"] {
         display: block !important;
+      }
+      .side-nav > .nav-group-items[data-group-items="inventory"] .nav-item[data-view="inventory-model"] {
+        display: flex !important;
       }
     </style>
   </head>
@@ -140,12 +144,6 @@
             <button class="nav-item" data-view="inventory-model" data-lucide-icon="Boxes">
               <i data-lucide="Boxes"></i><span>型号细化</span>
             </button>
-            <button class="nav-item" data-view="inventory-color" data-lucide-icon="Palette">
-              <i data-lucide="Palette"></i><span>花色细化</span>
-            </button>
-            <button class="nav-item" data-view="inventory-sku" data-lucide-icon="ScanBarcode">
-              <i data-lucide="ScanBarcode"></i><span>SKU细化</span>
-            </button>
           </div>
 
           <button class="nav-group" data-group="aftersales">
@@ -209,7 +207,10 @@
     <div id="toast-root"></div>
     <script src="vendor/lucide.min.js"></script>
     <script src="site-config.js"></script>
-    <script>window.__INVENTORY_SNAPSHOT_MODE__ = true;</script>
+    <script>
+      window.__INVENTORY_SNAPSHOT_MODE__ = true;
+      window.__INVENTORY_SNAPSHOT_VERSION__ = "71a779e31b1b";
+    </script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -61,7 +61,11 @@
   async function loadInventorySnapshot() {
     if (!inventorySnapshotPromise) {
       inventorySnapshotPromise = (async () => {
-        const response = await fetch(new URL("snapshot-data.json.gz?v=29ea6000843e", location.href), {
+        const url = new URL("snapshot-data.json.gz", location.href);
+        if (window.__INVENTORY_SNAPSHOT_VERSION__) {
+          url.searchParams.set("v", window.__INVENTORY_SNAPSHOT_VERSION__);
+        }
+        const response = await fetch(url, {
           cache: "no-store",
         });
         if (!response.ok) throw new Error("团队库存快照读取失败");

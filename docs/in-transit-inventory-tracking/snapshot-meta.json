@@ -1,7 +1,8 @@
 {
   "updatedAt": "2026-12-30T02:58:25.215Z",
-  "generatedAt": "2026-12-30T03:13:48.154Z",
-  "rowCount": 23228,
+  "generatedAt": "2026-12-30T03:21:53.032Z",
+  "version": "71a779e31b1b",
+  "rowCount": 4514,
   "fbaOrderCount": 731,
-  "source": "在途库存追踪只读快照"
+  "source": "在途库存追踪只读快照（仅型号细化）"
 }

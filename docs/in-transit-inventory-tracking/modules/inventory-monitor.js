@@ -14,7 +14,7 @@
   const dataCache = new Map();
   const SNAPSHOT_MODE = window.__INVENTORY_SNAPSHOT_MODE__ === true;
   const INVENTORY_TEAM_LINK = "https://Mlhz083922.github.io/hn-search-terms-tracking/in-transit-inventory-tracking/";
-  let snapshotDetailsPromise = null;
+  const snapshotDetailsCache = new Map();
   const FBA_LEAD_STORAGE = "wb.inventoryFbaLeadRules";
   const FBA_LEAD_RULE_VERSION = 2;
   const FBA_LEAD_RULE_FALLBACK_DAYS = 35;
@@ -36,10 +36,11 @@
   );
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  async function loadSnapshotDetails() {
-    if (!snapshotDetailsPromise) {
-      snapshotDetailsPromise = (async () => {
-        const url = new URL("snapshot-details.json.gz", location.href);
+  async function loadSnapshotDetails(siteValue) {
+    const site = text(siteValue).toUpperCase() || "US";
+    if (!snapshotDetailsCache.has(site)) {
+      const promise = (async () => {
+        const url = new URL(`snapshot-details-${site}.json.gz`, location.href);
         if (window.__INVENTORY_SNAPSHOT_VERSION__) {
           url.searchParams.set("v", window.__INVENTORY_SNAPSHOT_VERSION__);
         }
@@ -52,11 +53,12 @@
           : new Blob([bytes]).stream();
         return JSON.parse(await new Response(stream).text());
       })().catch((error) => {
-        snapshotDetailsPromise = null;
+        snapshotDetailsCache.delete(site);
         throw error;
       });
+      snapshotDetailsCache.set(site, promise);
     }
-    return snapshotDetailsPromise;
+    return snapshotDetailsCache.get(site);
   }
 
   function normalizeFbaLeadSite(value) {
@@ -2670,7 +2672,7 @@
             button.disabled = true;
             button.textContent = "加载中…";
             try {
-              const details = await loadSnapshotDetails();
+              const details = await loadSnapshotDetails(row.site);
               row.purchaseRows = details.purchaseRowsByModelKey?.[row.key] || [];
               snapshot.data = {
                 ...snapshot.data,
